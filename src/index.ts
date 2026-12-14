@@ -153,7 +153,7 @@ export function apply(ctx: Context, rawConfig: ApprovalLlmConfig): void {
       return next()
     }
 
-    const input = buildReviewInput(ctx, session, req.callId, req.toolName, req.reason, config)
+    const input = buildReviewInput(ctx, session, req.agent, req.callId, req.toolName, req.reason, config)
     const result = await reviewRequest(ctx, session, input, config, req.signal)
     const failure = result.failure === undefined
       ? ''

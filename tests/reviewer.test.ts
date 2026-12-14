@@ -32,7 +32,7 @@ function failingStream(): AsyncIterable<StreamChunk> {
 function fakeContext(stream: AsyncIterable<StreamChunk>): Context {
   return {
     llm: { stream: vi.fn(async function* () { yield* stream }) },
-    tools: { schemas: () => [] },
+    tools: { get: () => undefined },
     logger: { info: vi.fn() },
   } as unknown as Context
 }

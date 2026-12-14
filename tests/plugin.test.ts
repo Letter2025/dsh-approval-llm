@@ -26,6 +26,7 @@ interface FakeHarness {
   ctx: Context
   answer: Answerer
   stream: ReturnType<typeof vi.fn>
+  tools: { get: ReturnType<typeof vi.fn> }
   next: ReturnType<typeof vi.fn>
   setPreset: (preset: string) => void
 }
@@ -36,13 +37,14 @@ function harness(cfg: ApprovalLlmConfig, streamText?: string): FakeHarness {
   const stream = vi.fn(async function* () {
     if (streamText !== undefined) yield* textStream(streamText)
   })
+  const tools = { get: vi.fn(() => undefined) }
   const ctx = {
     on: (event: string, cb: Answerer) => {
       if (event === 'approval/request') listeners.push(cb)
     },
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     llm: { stream },
-    tools: { schemas: () => [] },
+    tools,
     skills: { registerProvider: vi.fn() },
     permissionPresets: { current: vi.fn(() => activePreset) },
   } as unknown as Context
@@ -51,6 +53,7 @@ function harness(cfg: ApprovalLlmConfig, streamText?: string): FakeHarness {
     ctx,
     answer: listeners[0]!,
     stream,
+    tools,
     next: vi.fn(async () => 'unavailable' as never),
     setPreset: (preset: string) => { activePreset = preset },
   }
@@ -64,14 +67,14 @@ function request(toolName: string, overrides: { reason?: string; sessionId?: str
     snapshotEvents: () => events,
     append: vi.fn(),
   }
-  const req = {
+  const raw = {
     toolName,
     agent: { session },
     callId: 'call-1',
     reason: overrides.reason ?? 'test request',
     signal: new AbortController().signal,
   }
-  return { req: req as never, session }
+  return { req: raw as never, raw, session }
 }
 
 describe('dsh-approval-llm answerer', () => {
@@ -122,6 +125,16 @@ describe('dsh-approval-llm answerer', () => {
     const outcome = await h.answer(req, h.next)
     expect(outcome).toBe('allowed-once')
     expect(h.stream).toHaveBeenCalledTimes(1)
+  })
+
+  it('feeds the agent-scoped tool description to the reviewer', async () => {
+    const h = harness(config(), '{"decision":"ALLOW"}')
+    h.tools.get.mockReturnValue({ name: 'pwsh', description: 'Run a shell command.' })
+    const { req, raw } = request('pwsh')
+    await h.answer(req, h.next)
+    expect(h.tools.get).toHaveBeenCalledWith('pwsh', raw.agent)
+    const prompt = h.stream.mock.calls[0]![0].messages[0].content[0].text as string
+    expect(JSON.parse(prompt)).toMatchObject({ tool_name: 'pwsh', description: 'Run a shell command.' })
   })
 
   it('reviews every ask when modePreset is empty', async () => {

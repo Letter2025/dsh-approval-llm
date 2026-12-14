@@ -54,9 +54,27 @@ export function findToolCallArguments(
   return undefined
 }
 
-/** The tool description the main model sees, from the live tool registry. */
-export function findToolDescription(ctx: Context, toolName: string): string | undefined {
-  return ctx.tools.schemas().find(schema => schema.name === toolName)?.description
+/**
+ * The tool description the main model sees, from the live tool registry.
+ * @param ctx - context exposing the tool registry.
+ * @param toolName - the tool under review.
+ * @param scope - the viewing scope (the requesting agent), whose selected root
+ * registry holds the entries that agent's model steps declare.
+ * @returns the registered description, or undefined when that root holds none.
+ */
+export function findToolDescription(
+  ctx: Context,
+  toolName: string,
+  scope: object,
+): string | undefined {
+  try {
+    return ctx.tools.get(toolName, scope)?.description
+  } catch {
+    // A scope without a selected root registry throws instead of listing
+    // nothing, and a PTC root lists only its program entry. The description
+    // is optional review context, so the review proceeds without it.
+    return undefined
+  }
 }
 
 /**
@@ -86,6 +104,7 @@ export function conversationRoute(session: Session): ModelRoute | undefined {
  * Assemble the review facts for one approval request.
  * @param ctx - context exposing the tool registry.
  * @param session - session whose log supplies tool arguments and the route.
+ * @param scope - the requesting agent, whose registry view supplies the description.
  * @param callId - the tool call under review, when the asker has one.
  * @param toolName - the tool under review.
  * @param reason - the asker's explanation of why it is asking.
@@ -95,12 +114,13 @@ export function conversationRoute(session: Session): ModelRoute | undefined {
 export function buildReviewInput(
   ctx: Context,
   session: Session,
+  scope: object,
   callId: ToolCallId | undefined,
   toolName: string,
   reason: string | undefined,
   config: ApprovalLlmConfig,
 ): ReviewInput {
-  const description = findToolDescription(ctx, toolName)
+  const description = findToolDescription(ctx, toolName, scope)
   const argumentsJson = config.includeArgs && callId !== undefined
     ? findToolCallArguments(session, callId, config.maxArgsChars)
     : undefined
